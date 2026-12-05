@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useEffect } from "react";
@@ -9,12 +8,34 @@ import { SessionsHistory } from "../components/sessions/sessions-history";
 import { PlayerStats } from "../components/stats/player-stats";
 import { useTheme } from "../components/theme-provider";
 import { Login } from "../components/auth/login";
+import { BottomSheet } from "../components/shared/bottom-sheet";
+import {
+  IconClock,
+  IconDots,
+  IconLogout,
+  IconManual,
+  IconMoon,
+  IconShield,
+  IconStats,
+  IconSun,
+  IconTeams,
+} from "../components/shared/icons";
+
+type Tab = "auto" | "manual" | "history" | "stats" | "admin";
+
+const TABS: { key: Tab; label: string; short: string; Icon: (p: { size?: number }) => React.ReactNode }[] = [
+  { key: "auto", label: "Génération automatique", short: "Équipes", Icon: IconTeams },
+  { key: "manual", label: "Création manuelle", short: "Manuel", Icon: IconManual },
+  { key: "history", label: "Historique", short: "Historique", Icon: IconClock },
+  { key: "stats", label: "Statistiques", short: "Stats", Icon: IconStats },
+];
 
 export default function Home() {
-  const [activeTab, setActiveTab] = useState<"auto" | "manual" | "history" | "stats" | "admin">("auto");
-  const { theme, toggleTheme } = useTheme();
+  const [activeTab, setActiveTab] = useState<Tab>("auto");
+  const { theme, toggleTheme, setTheme } = useTheme();
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   useEffect(() => {
     // Check if user is already authenticated
@@ -35,6 +56,12 @@ export default function Home() {
     setIsAuthenticated(false);
   };
 
+  const goTo = (tab: Tab) => {
+    setActiveTab(tab);
+    setMoreOpen(false);
+    window.scrollTo(0, 0);
+  };
+
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-white dark:bg-neutral-950">
@@ -47,83 +74,37 @@ export default function Home() {
     return <Login onLogin={handleLogin} />;
   }
 
+  const desktopTabs = [...TABS, { key: "admin" as Tab, label: "Admin", short: "Admin", Icon: IconShield }];
+
   return (
-    <div className="min-h-screen bg-white dark:bg-neutral-950">
-      {/* Navigation tabs */}
-      <nav className="sticky top-0 z-30 bg-gray-50 dark:bg-neutral-900 border-b border-gray-200 dark:border-neutral-800">
-        <div className="mx-auto max-w-7xl px-2 sm:px-4">
+    <div className="min-h-screen bg-gray-50 md:bg-white dark:bg-neutral-950">
+      {/* Navigation desktop */}
+      <nav className="hidden md:block sticky top-0 z-30 bg-gray-50 dark:bg-neutral-900 border-b border-gray-200 dark:border-neutral-800">
+        <div className="mx-auto max-w-7xl px-4">
           <div className="flex items-center justify-center gap-4">
-            <div className="flex gap-0.5 sm:gap-1">
-              <button
-                onClick={() => setActiveTab("auto")}
-                className={`px-3 sm:px-6 py-3 sm:py-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  activeTab === "auto"
-                    ? "text-gray-900 dark:text-white border-b-2 border-indigo-500"
-                    : "text-gray-600 dark:text-neutral-400 hover:text-gray-900 dark:hover:text-neutral-200"
-                }`}
-              >
-                <span className="hidden sm:inline">Génération automatique</span>
-                <span className="sm:hidden">Auto</span>
-              </button>
-              <button
-                onClick={() => setActiveTab("manual")}
-                className={`px-3 sm:px-6 py-3 sm:py-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  activeTab === "manual"
-                    ? "text-gray-900 dark:text-white border-b-2 border-indigo-500"
-                    : "text-gray-600 dark:text-neutral-400 hover:text-gray-900 dark:hover:text-neutral-200"
-                }`}
-              >
-                <span className="hidden sm:inline">Création manuelle</span>
-                <span className="sm:hidden">Manuel</span>
-              </button>
-              <button
-                onClick={() => setActiveTab("history")}
-                className={`px-3 sm:px-6 py-3 sm:py-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  activeTab === "history"
-                    ? "text-gray-900 dark:text-white border-b-2 border-indigo-500"
-                    : "text-gray-600 dark:text-neutral-400 hover:text-gray-900 dark:hover:text-neutral-200"
-                }`}
-              >
-                Historique
-              </button>
-              <button
-                onClick={() => setActiveTab("stats")}
-                className={`px-3 sm:px-6 py-3 sm:py-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  activeTab === "stats"
-                    ? "text-gray-900 dark:text-white border-b-2 border-indigo-500"
-                    : "text-gray-600 dark:text-neutral-400 hover:text-gray-900 dark:hover:text-neutral-200"
-                }`}
-              >
-                <span className="hidden sm:inline">Statistiques</span>
-                <span className="sm:hidden">Stats</span>
-              </button>
-              <button
-                onClick={() => setActiveTab("admin")}
-                className={`px-3 sm:px-6 py-3 sm:py-4 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  activeTab === "admin"
-                    ? "text-gray-900 dark:text-white border-b-2 border-indigo-500"
-                    : "text-gray-600 dark:text-neutral-400 hover:text-gray-900 dark:hover:text-neutral-200"
-                }`}
-              >
-                Admin
-              </button>
+            <div className="flex gap-1">
+              {desktopTabs.map((t) => (
+                <button
+                  key={t.key}
+                  onClick={() => setActiveTab(t.key)}
+                  className={`px-6 py-4 text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                    activeTab === t.key
+                      ? "text-gray-900 dark:text-white border-b-2 border-indigo-500"
+                      : "text-gray-600 dark:text-neutral-400 hover:text-gray-900 dark:hover:text-neutral-200"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
             </div>
-            
+
             {/* Theme toggle button */}
             <button
               onClick={toggleTheme}
               className="p-2 rounded-lg bg-gray-200 dark:bg-neutral-800 text-gray-700 dark:text-neutral-300 hover:bg-gray-300 dark:hover:bg-neutral-700 transition-colors cursor-pointer"
-              aria-label="Toggle theme"
+              aria-label="Changer de thème"
             >
-              {theme === "dark" ? (
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
-                </svg>
-              ) : (
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
-                </svg>
-              )}
+              {theme === "dark" ? <IconSun /> : <IconMoon />}
             </button>
 
             {/* Logout button */}
@@ -133,16 +114,18 @@ export default function Home() {
               aria-label="Déconnexion"
               title="Déconnexion"
             >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-              </svg>
+              <IconLogout />
             </button>
           </div>
         </div>
       </nav>
 
       {/* Content */}
-      <div className="py-6">
+      <main
+        className={`md:py-6 pb-[calc(env(safe-area-inset-bottom)+88px)] md:pb-6 ${
+          activeTab === "auto" ? "" : "pt-[calc(env(safe-area-inset-top)+12px)]"
+        }`}
+      >
         {activeTab === "auto" && <PlayerPicker />}
         {activeTab === "manual" && <ManualSessionCreator />}
         {activeTab === "history" && (
@@ -152,7 +135,84 @@ export default function Home() {
         )}
         {activeTab === "stats" && <PlayerStats />}
         {activeTab === "admin" && <PlayersAdminContainer />}
-      </div>
+      </main>
+
+      {/* Barre d'onglets mobile */}
+      <nav
+        aria-label="Navigation principale"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 grid grid-cols-5 px-1.5 pt-1.5 pb-[calc(env(safe-area-inset-bottom)+8px)] bg-white dark:bg-neutral-900 border-t border-gray-200 dark:border-neutral-800"
+      >
+        {TABS.map(({ key, short, Icon }) => {
+          const on = activeTab === key;
+          return (
+            <button
+              key={key}
+              onClick={() => goTo(key)}
+              aria-current={on ? "page" : undefined}
+              className={`flex flex-col items-center gap-0.5 py-2 text-[11px] cursor-pointer ${
+                on ? "text-indigo-600 dark:text-indigo-400 font-bold" : "text-gray-500 dark:text-neutral-400 font-semibold"
+              }`}
+            >
+              <Icon />
+              {short}
+            </button>
+          );
+        })}
+        <button
+          onClick={() => setMoreOpen(true)}
+          className={`flex flex-col items-center gap-0.5 py-2 text-[11px] cursor-pointer ${
+            activeTab === "admin" ? "text-indigo-600 dark:text-indigo-400 font-bold" : "text-gray-500 dark:text-neutral-400 font-semibold"
+          }`}
+        >
+          <IconDots />
+          Plus
+        </button>
+      </nav>
+
+      <BottomSheet open={moreOpen} onClose={() => setMoreOpen(false)} title="Plus">
+        <div className="flex flex-col gap-2.5">
+          <span className="text-base font-semibold text-gray-900 dark:text-white">Thème</span>
+          <div className="grid grid-cols-2 gap-1 rounded-2xl bg-gray-100 dark:bg-neutral-800 p-1">
+            {(["light", "dark"] as const).map((t) => (
+              <button
+                key={t}
+                onClick={() => setTheme(t)}
+                aria-pressed={theme === t}
+                className={`h-10 rounded-xl text-sm font-semibold cursor-pointer ${
+                  theme === t
+                    ? "bg-white dark:bg-neutral-950 text-gray-900 dark:text-white shadow-sm"
+                    : "text-gray-500 dark:text-neutral-400"
+                }`}
+              >
+                {t === "light" ? "Clair" : "Sombre"}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-col">
+          <button
+            onClick={() => goTo("admin")}
+            className="flex items-center gap-3.5 h-14 px-1.5 rounded-xl text-base font-semibold text-gray-900 dark:text-white cursor-pointer"
+          >
+            <span className="h-10 w-10 rounded-xl bg-gray-100 dark:bg-neutral-800 flex items-center justify-center text-gray-700 dark:text-neutral-300">
+              <IconShield />
+            </span>
+            Admin des joueurs
+          </button>
+          <button
+            onClick={() => {
+              setMoreOpen(false);
+              handleLogout();
+            }}
+            className="flex items-center gap-3.5 h-14 px-1.5 rounded-xl text-base font-semibold text-red-700 dark:text-red-400 cursor-pointer"
+          >
+            <span className="h-10 w-10 rounded-xl bg-red-100 dark:bg-red-900/30 flex items-center justify-center">
+              <IconLogout />
+            </span>
+            Déconnexion
+          </button>
+        </div>
+      </BottomSheet>
     </div>
   );
 }

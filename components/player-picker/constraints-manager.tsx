@@ -95,12 +95,12 @@ export function ConstraintsManager({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <h3 className="font-medium text-gray-900 dark:text-neutral-200">
-          Joueurs devant jouer ensemble
+        <h3 className="font-semibold text-gray-900 dark:text-neutral-200">
+          Jouer ensemble
         </h3>
         <button
           onClick={startNewConstraint}
-          className="rounded-md bg-indigo-600 dark:bg-indigo-600/90 text-white px-3 py-1 text-sm hover:bg-indigo-700 dark:hover:bg-indigo-600 cursor-pointer"
+          className="rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 h-9 px-3 text-sm font-semibold hover:bg-indigo-100 dark:hover:bg-indigo-900/50 disabled:opacity-50 cursor-pointer"
           disabled={checkedPlayers.length < 2}
           title={
             checkedPlayers.length < 2

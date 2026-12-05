@@ -14,7 +14,18 @@ import { PlayerTableDesktop } from "./player-table-desktop";
 import { PlayerListMobile } from "./player-list-mobile";
 import { TeamsResult } from "./teams-result";
 import { ConstraintsManager } from "./constraints-manager";
+import { SettingsSheet, teamSizeHint } from "./settings-sheet";
+import { TeamsResultMobile, type ResultMember } from "./teams-result-mobile";
+import { SaveSessionSheet } from "./save-session-sheet";
 import { usePersistentState } from "../../lib/use-persistent-state";
+import { balanceInfo, firstName, fr } from "../../lib/team-balance";
+import { useToast } from "../shared/toast";
+import { IconBack, IconPulse, IconSearch, IconSliders } from "../shared/icons";
+
+type ChipFilter = "all" | "on" | "F" | "M";
+
+const isMobile = () =>
+  typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
 
 export default function PlayerPicker() {
   const resultRef = useRef<HTMLDivElement | null>(null);
@@ -47,7 +58,7 @@ export default function PlayerPicker() {
 
   // tri tableau
   const [sortKey, setSortKey] = useState<SortKey>("name");
-  const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [sortDir, setSortDir] = useState<SortDir>("asc");
 
   // Mode d'équilibrage (si ton algo le gère côté options)
   const [balanceMode, setBalanceMode] =
@@ -55,6 +66,14 @@ export default function PlayerPicker() {
   const [hybridAlpha, setHybridAlpha] = useState<number>(0.3);
 
   const [showAverages, setShowAverages] = useState<boolean>(false);
+
+  // Mobile : filtre par puces, feuilles et écran de résultat
+  const [chipFilter, setChipFilter] = useState<ChipFilter>("all");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [resultOpen, setResultOpen] = useState(false);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [scoresOpen, setScoresOpen] = useState(false);
+  const { toast, showToast } = useToast();
   
   // Contraintes pour forcer des joueurs à jouer ensemble
   const [constraints, setConstraints] = usePersistentState<PlayerConstraint[]>("picker.constraints", []);
@@ -70,9 +89,12 @@ export default function PlayerPicker() {
   // filtre + tri
   const visible = useMemo(() => {
     const f = filter.trim().toLowerCase();
-    const base = !f
-      ? players
-      : players.filter((p) => p.name.toLowerCase().includes(f));
+    const base = players.filter((p) => {
+      if (f && !p.name.toLowerCase().includes(f)) return false;
+      if (chipFilter === "on") return p.checked;
+      if (chipFilter === "F" || chipFilter === "M") return p.gender === chipFilter;
+      return true;
+    });
     const factor = sortDir === "asc" ? 1 : -1;
 
     const getVal = (p: PlayerFromDb): string | number => {
@@ -94,12 +116,47 @@ export default function PlayerPicker() {
         return a.name.localeCompare(b.name, "fr", { sensitivity: "base" });
       }
     });
-  }, [players, filter, sortKey, sortDir]);
+  }, [players, filter, chipFilter, sortKey, sortDir]);
 
   const chosen = useMemo(
     () => players.filter((p) => p.checked),
     [players]
   );
+  const chosenWomen = chosen.filter((p) => p.gender === "F").length;
+
+  // Joueurs placés par une contrainte active (au moins 2 présents)
+  const lockedIds = useMemo(() => {
+    const present = new Set(chosen.map((p) => p.id));
+    const ids = new Set<string>();
+    for (const c of constraints) {
+      const inGroup = c.playerIds.filter((id) => present.has(id));
+      if (inGroup.length >= 2) inGroup.forEach((id) => ids.add(id));
+    }
+    return ids;
+  }, [chosen, constraints]);
+
+  const resultTeams = useMemo<ResultMember[][]>(
+    () => (teams ?? []).map((t) => t.members as ResultMember[]),
+    [teams]
+  );
+
+  const swapPlayers = (a: string, b: string) => {
+    if (!teams) return;
+    const before = balanceInfo(resultTeams).spread;
+    const next = teams.map((t) => ({
+      ...t,
+      members: t.members.map((m) => {
+        if (m.id === a) return teams.flatMap((x) => x.members).find((x) => x.id === b)!;
+        if (m.id === b) return teams.flatMap((x) => x.members).find((x) => x.id === a)!;
+        return m;
+      }),
+    }));
+    setTeams(next);
+    const delta = balanceInfo(next.map((t) => t.members as ResultMember[])).spread - before;
+    const nameOf = (id: string) => firstName(resultTeams.flat().find((m) => m.id === id)?.name ?? "");
+    const sign = delta > 0.005 ? "+" : delta < -0.005 ? "−" : "±";
+    showToast(`${nameOf(a)} ↔ ${nameOf(b)} · écart ${sign}${fr(Math.abs(delta), 2)}`);
+  };
 
   const togglePlayer = async (player: PlayerFromDb) => {
     try {
@@ -155,37 +212,35 @@ export default function PlayerPicker() {
         constraints,
       } as any);
       setTeams(result);
-      setTimeout(() => {
-        resultRef.current?.scrollIntoView({ behavior: "smooth" });
-      }, 60);
+      if (isMobile()) {
+        setResultOpen(true);
+      } else {
+        setTimeout(() => {
+          resultRef.current?.scrollIntoView({ behavior: "smooth" });
+        }, 60);
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const message = e instanceof Error ? e.message : String(e);
+      setError(message);
       setTeams(null);
+      if (isMobile()) showToast(message);
     }
   };
 
-  const saveSession = async () => {
+  const saveSession = async (label: string) => {
     if (!teams) return;
-    const label =
-      prompt(
-        "Nom de la séance ?",
-        "Séance du " + new Date().toLocaleDateString("fr-FR")
-      ) ?? "Séance";
 
     const payload = teams.map((t, idx) => ({
       name: `Équipe ${idx + 1}`,
       playerIds: t.members.map((m: any) => m._id as Id<"players">),
     }));
 
-   const res = await createSessionMut({
-  name: label,
-  teams: payload,
-});
+    const res = await createSessionMut({
+      name: label,
+      teams: payload,
+    });
 
-    const sessionId = res.sessionId as Id<"sessions">;
-
-    alert("Séance sauvegardée (matchs créés).");
-    setCurrentSessionId(sessionId);
+    setCurrentSessionId(res.sessionId as Id<"sessions">);
   };
 
   const uncheckAll = async () => {
@@ -201,9 +256,79 @@ export default function PlayerPicker() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl p-4 space-y-6 bg-white dark:bg-neutral-900 text-gray-900 dark:text-neutral-100">
-      {/* Header */}
-      <header className="flex items-center justify-between sticky top-0 z-20 bg-white dark:bg-neutral-900 p-2 md:static md:p-0">
+    <div className="mx-auto max-w-6xl md:p-4 md:space-y-6 md:bg-white md:dark:bg-neutral-900 text-gray-900 dark:text-neutral-100">
+      {/* Header mobile */}
+      <header className="md:hidden sticky top-0 z-20 bg-gray-50/95 dark:bg-neutral-950/95 backdrop-blur px-5 pt-[calc(env(safe-area-inset-top)+20px)] pb-3 flex flex-col gap-3.5">
+        <div className="flex items-end justify-between gap-3">
+          <div>
+            <div className="text-[13px] font-medium text-gray-500 dark:text-neutral-400">
+              Séance du {new Date().toLocaleDateString("fr-FR", { weekday: "long" })}
+            </div>
+            <h1 className="m-0 text-[30px] leading-tight font-bold tracking-tight">Qui est là ?</h1>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            aria-label="Réglages"
+            className="h-11 w-11 flex-none rounded-2xl bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 flex items-center justify-center cursor-pointer"
+          >
+            <IconSliders />
+          </button>
+        </div>
+        <label className="flex items-center gap-2.5 h-[46px] px-3.5 rounded-2xl bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 text-gray-500 dark:text-neutral-400 focus-within:border-indigo-500">
+          <IconSearch />
+          <span className="sr-only">Rechercher un joueur</span>
+          <input
+            type="search"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Rechercher un joueur…"
+            className="flex-1 min-w-0 bg-transparent text-base text-gray-900 dark:text-neutral-100 outline-none placeholder:text-gray-400 dark:placeholder:text-neutral-500"
+          />
+        </label>
+        <div className="flex gap-2 overflow-x-auto [scrollbar-width:none]">
+          {(
+            [
+              ["all", "Tous", players.length],
+              ["on", "Présents", chosen.length],
+              ["F", "F", players.filter((p) => p.gender === "F").length],
+              ["M", "M", players.filter((p) => p.gender === "M").length],
+            ] as [ChipFilter, string, number][]
+          ).map(([key, label, count]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setChipFilter(key)}
+              aria-pressed={chipFilter === key}
+              className={`h-9 px-3.5 flex-none rounded-full border text-sm font-semibold flex items-center gap-1.5 cursor-pointer ${
+                chipFilter === key
+                  ? "bg-gray-900 dark:bg-white border-gray-900 dark:border-white text-white dark:text-gray-900"
+                  : "bg-white dark:bg-neutral-900 border-gray-200 dark:border-neutral-800 text-gray-700 dark:text-neutral-300"
+              }`}
+            >
+              {label}
+              <span className="font-medium opacity-70">{count}</span>
+            </button>
+          ))}
+        </div>
+      </header>
+      <div className="md:hidden flex items-center justify-between px-5 pb-1.5 text-[13px] text-gray-500 dark:text-neutral-400">
+        <span>
+          {chosen.length} présents · {chosenWomen} F · {chosen.length - chosenWomen} M
+          {chosen.length > 0 && ` · ${teamSizeHint(chosen.length, numTeams)}`}
+        </span>
+        <button
+          type="button"
+          onClick={uncheckAll}
+          disabled={chosen.length === 0 || bulkBusy}
+          className="py-2.5 font-semibold text-indigo-600 dark:text-indigo-400 disabled:text-gray-400 dark:disabled:text-neutral-600 cursor-pointer"
+        >
+          {bulkBusy ? "Décochage…" : "Tout décocher"}
+        </button>
+      </div>
+
+      {/* Header desktop */}
+      <header className="hidden md:flex items-center justify-between">
         <div className="flex items-center gap-4 text-xs text-gray-600 dark:text-neutral-400">
           <div>
             Présents:{" "}
@@ -217,7 +342,7 @@ export default function PlayerPicker() {
       </header>
 
       {/* Panneau contrôles */}
-      <section className="rounded-2xl border border-gray-200 dark:border-neutral-800 bg-gray-50 dark:bg-neutral-900 p-4 shadow-sm grid md:grid-cols-3 gap-6 md:items-start">
+      <section className="hidden rounded-2xl border border-gray-200 dark:border-neutral-800 bg-gray-50 dark:bg-neutral-900 p-4 shadow-sm md:grid md:grid-cols-3 gap-6 md:items-start">
         {/* Filtre + Contraintes */}
         <div className="space-y-3 md:self-start">
           <h2 className="hidden md:block font-semibold text-gray-900 dark:text-white">Filtrer & cocher</h2>
@@ -346,7 +471,7 @@ export default function PlayerPicker() {
 
           {teams && (
             <button
-              onClick={saveSession}
+              onClick={() => setSaveOpen(true)}
               className="rounded-xl border border-green-600 dark:border-green-700 bg-green-600 dark:bg-green-600/90 text-white px-3 py-2 text-sm hover:bg-green-700 dark:hover:bg-green-600 disabled:opacity-50 cursor-pointer"
             >
               💾 Sauvegarder la séance (+ matchs)
@@ -398,20 +523,117 @@ export default function PlayerPicker() {
         onEdit={openEditor}
       />
 
-      {/* Résultats équipes */}
+      {/* Bouton Générer fixé au-dessus de la barre d'onglets (mobile) */}
+      <div className="md:hidden h-24" />
+      <div className="md:hidden fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+68px)] z-20 px-4 pt-2.5 pb-3 bg-gradient-to-b from-transparent to-gray-50 to-30% dark:to-neutral-950">
+        {teams && !resultOpen && (
+          <button
+            type="button"
+            onClick={() => setResultOpen(true)}
+            className="mb-2 w-full h-11 rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-white dark:bg-neutral-900 text-sm font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer"
+          >
+            Revoir les dernières équipes ({teams.length})
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={generate}
+          disabled={loading || chosen.length < numTeams}
+          className="w-full h-14 rounded-[18px] bg-indigo-600 text-white flex items-center justify-between px-5 shadow-[0_8px_24px_rgba(79,70,229,0.28)] disabled:opacity-45 disabled:shadow-none cursor-pointer"
+        >
+          <span className="flex items-center gap-2.5 text-[17px] font-bold whitespace-nowrap">
+            <IconPulse />
+            Générer {numTeams} équipes
+          </span>
+          <span className="text-sm font-semibold opacity-85 whitespace-nowrap">{chosen.length} joueurs</span>
+        </button>
+      </div>
+
+      {/* Résultats équipes (desktop) */}
       {teams && (
-        <TeamsResult
-          teams={teams}
-          showAverages={showAverages}
-          onToggleAverages={() => setShowAverages((v) => !v)}
-          resultRef={resultRef}
-        />
+        <div className="hidden md:block">
+          <TeamsResult
+            teams={teams}
+            showAverages={showAverages}
+            onToggleAverages={() => setShowAverages((v) => !v)}
+            resultRef={resultRef}
+          />
+        </div>
       )}
 
       {/* Vue de la séance créée (équipes + matchs) */}
       {currentSessionId && (
-        <SessionDetail sessionId={currentSessionId} />
+        <div className="hidden md:block">
+          <SessionDetail sessionId={currentSessionId} />
+        </div>
       )}
+
+      {/* Résultat plein écran (mobile) */}
+      {teams && resultOpen && (
+        <TeamsResultMobile
+          teams={resultTeams}
+          subtitle={`${resultTeams.flat().length} joueurs · ${
+            { perCategory: "par poste", overall: "global", hybrid: "hybride" }[balanceMode]
+          }${lockedIds.size ? ` · ${constraints.length} contrainte${constraints.length > 1 ? "s" : ""}` : ""}`}
+          lockedIds={lockedIds}
+          onBack={() => setResultOpen(false)}
+          onRegenerate={generate}
+          onSave={() => setSaveOpen(true)}
+          onSwap={swapPlayers}
+        />
+      )}
+
+      {/* Saisie des scores après sauvegarde (mobile) */}
+      {currentSessionId && scoresOpen && (
+        <div className="md:hidden fixed inset-0 z-50 flex flex-col bg-white dark:bg-neutral-950">
+          <div className="flex items-center gap-3 px-4 pt-[calc(env(safe-area-inset-top)+16px)] pb-3 border-b border-gray-200 dark:border-neutral-800">
+            <button
+              type="button"
+              onClick={() => setScoresOpen(false)}
+              aria-label="Fermer"
+              className="h-11 w-11 rounded-2xl bg-gray-100 dark:bg-neutral-800 flex items-center justify-center cursor-pointer"
+            >
+              <IconBack />
+            </button>
+            <h2 className="m-0 text-xl font-bold">Scores de la séance</h2>
+          </div>
+          <div className="flex-1 overflow-y-auto px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
+            <SessionDetail sessionId={currentSessionId} />
+          </div>
+        </div>
+      )}
+
+      <SettingsSheet
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        presentCount={chosen.length}
+        numTeams={numTeams}
+        onNumTeamsChange={setNumTeams}
+        balanceMode={balanceMode}
+        onBalanceModeChange={setBalanceMode}
+        players={players}
+        constraints={constraints}
+        onConstraintsChange={setConstraints}
+      />
+
+      <SaveSessionSheet
+        open={saveOpen}
+        onClose={() => setSaveOpen(false)}
+        teamsCount={teams?.length ?? 0}
+        playersCount={resultTeams.flat().length}
+        onSave={saveSession}
+        onShowScores={() => {
+          setSaveOpen(false);
+          if (isMobile()) {
+            setResultOpen(false);
+            setScoresOpen(true);
+          } else {
+            setTimeout(() => resultRef.current?.scrollIntoView({ behavior: "smooth" }), 60);
+          }
+        }}
+      />
+
+      {toast}
 
       {/* Edit slide-over */}
       <EditPanel

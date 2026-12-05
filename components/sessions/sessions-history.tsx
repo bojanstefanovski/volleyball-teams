@@ -52,8 +52,8 @@ export function SessionsHistory() {
     new Date(ts).toLocaleString("fr-FR");
 
   return (
-    <div className="space-y-6 mt-10">
-      <h2 className="text-xl font-semibold text-gray-900 dark:text-white">Séances enregistrées</h2>
+    <div className="space-y-6 mt-2 md:mt-10">
+      <h2 className="text-[30px] md:text-xl font-bold md:font-semibold tracking-tight md:tracking-normal text-gray-900 dark:text-white">Historique</h2>
 
       {/* Liste des sessions */}
       <div className="space-y-3">
